@@ -197,9 +197,12 @@ impl ProvisioningModule for Enhance {
         &'a self,
         server: &'a ServerConn,
         svc: &'a ServiceCtx,
-        _token: &'a str,
+        token: &'a str,
     ) -> BoxFuture<'a, ProvisionResult<Option<String>>> {
         Box::pin(async move {
+            if let Some(u) = pelty_provisioning::sso::template_url(server, svc, token) {
+                return Ok(Some(u));
+            }
             let (cust, member) = (safe_seg(remote_id(svc)?)?, safe_seg(md(svc, "member_id")?)?);
             let r = call(
                 server,
@@ -209,7 +212,23 @@ impl ProvisioningModule for Enhance {
                 None,
             )
             .await?;
-            Ok(r.as_str().map(str::to_string))
+            if let Some(u) = r.as_str().filter(|s| !s.is_empty()) {
+                return Ok(Some(u.to_string()));
+            }
+            if let Some(u) = pelty_provisioning::sso::paymenter_plugin_url(
+                server,
+                J,
+                "email",
+                svc.customer_email.trim(),
+            )
+            .await?
+            {
+                return Ok(Some(u));
+            }
+            Ok(Some(format!(
+                "{}/login",
+                server.base_url.trim_end_matches('/')
+            )))
         })
     }
 }
